@@ -1,4 +1,53 @@
 import math
+import ast
+import operator
+
+
+_BINARY_OPERATORS = {
+    ast.Add: operator.add,
+    ast.Sub: operator.sub,
+    ast.Mult: operator.mul,
+    ast.Div: operator.truediv,
+    ast.Mod: operator.mod,
+    ast.Pow: operator.pow,
+}
+_UNARY_OPERATORS = {ast.UAdd: operator.pos, ast.USub: operator.neg}
+
+
+def _evaluate_node(node):
+    """Evaluate the restricted arithmetic AST used by the web API."""
+    if isinstance(node, ast.Expression):
+        return _evaluate_node(node.body)
+    if isinstance(node, ast.Constant) and type(node.value) in (int, float):
+        return node.value
+    if isinstance(node, ast.BinOp) and type(node.op) in _BINARY_OPERATORS:
+        left, right = _evaluate_node(node.left), _evaluate_node(node.right)
+        if isinstance(node.op, (ast.Div, ast.Mod)) and right == 0:
+            raise ZeroDivisionError("Cannot divide by zero.")
+        if isinstance(node.op, ast.Pow) and abs(right) > 1000:
+            raise ValueError("Exponent is too large.")
+        result = _BINARY_OPERATORS[type(node.op)](left, right)
+        return _finite(result)
+    if isinstance(node, ast.UnaryOp) and type(node.op) in _UNARY_OPERATORS:
+        return _UNARY_OPERATORS[type(node.op)](_evaluate_node(node.operand))
+    raise ValueError("Invalid expression.")
+
+
+def _finite(value):
+    if not math.isfinite(value):
+        raise ValueError("Result is outside the supported range.")
+    return value
+
+
+def evaluate_expression(expression):
+    """Safely evaluate basic arithmetic without executing Python code."""
+    if not isinstance(expression, str) or not expression or len(expression) > 256:
+        raise ValueError("Enter a valid expression.")
+    try:
+        tree = ast.parse(expression, mode="eval")
+    except (SyntaxError, ValueError, MemoryError) as error:
+        raise ValueError("Invalid expression.") from error
+    return _finite(_evaluate_node(tree))
 
 
 def add(first_number, second_number):
